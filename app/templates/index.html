@@ -1,0 +1,678 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ app_name }}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet" />
+  <link href="/static/css/styles.css" rel="stylesheet" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar -->
+    <aside class="sidebar d-flex flex-column">
+      <div class="sidebar-brand">
+        <div class="brand-icon">
+          <i class="bi bi-diagram-3-fill"></i>
+        </div>
+        <div>
+          <div class="brand-title">SmartCRM Hub</div>
+          <div class="brand-subtitle">Automation Platform</div>
+        </div>
+      </div>
+
+      <nav class="nav flex-column sidebar-nav flex-grow-1">
+        <button class="nav-link active" data-view="overview">
+          <i class="bi bi-grid-1x2-fill"></i><span>Overview</span>
+        </button>
+        <button class="nav-link" data-view="leads">
+          <i class="bi bi-people-fill"></i><span>Leads</span>
+          <span class="nav-badge" id="navLeadsCount">0</span>
+        </button>
+        <button class="nav-link" data-view="sync">
+          <i class="bi bi-arrow-repeat"></i><span>Sync &amp; Retries</span>
+          <span class="nav-badge badge-danger-soft d-none" id="navFailedCount">0</span>
+        </button>
+        <button class="nav-link" data-view="followups">
+          <i class="bi bi-calendar2-check-fill"></i><span>Follow-Ups</span>
+          <span class="nav-badge badge-warning-soft" id="navFollowupsCount">0</span>
+        </button>
+        <button class="nav-link" data-view="reps">
+          <i class="bi bi-person-badge-fill"></i><span>Sales Reps</span>
+        </button>
+        <button class="nav-link" data-view="integrations">
+          <i class="bi bi-plug-fill"></i><span>Integrations</span>
+        </button>
+        <button class="nav-link" data-view="activity">
+          <i class="bi bi-clock-history"></i><span>Activity Log</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="system-pill">
+          <span class="status-dot dot-success" id="workerDot"></span>
+          <span id="workerLabel">Worker Active</span>
+        </div>
+        <div class="footer-meta">
+          DB: <strong>{{ db_type }}</strong> &middot; CRM: <strong id="crmModeBadge">{{ hubspot_mode | title }}</strong>
+        </div>
+        <div class="footer-meta mt-1 text-opacity-75">Pure Python Queue &middot; Zero Redis</div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="main-area">
+      <!-- Top Bar -->
+      <header class="topbar">
+        <div>
+          <h1 class="page-title mb-0" id="pageTitle">Overview</h1>
+          <div class="page-subtitle" id="pageSubtitle">Real-time lead ingestion, deduplication, HubSpot sync &amp; follow-up monitoring</div>
+        </div>
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+          <button class="btn btn-sm btn-outline-danger d-none" id="topbarOutageBtn" onclick="toggleOutage(false)">
+            <i class="bi bi-exclamation-triangle-fill me-1"></i>Outage Active — Restore HubSpot
+          </button>
+          <div class="form-check form-switch mb-0 me-1 d-none d-md-flex align-items-center gap-1" title="Auto-refresh every 6s">
+            <input class="form-check-input mt-0" type="checkbox" id="autoRefreshToggle" checked />
+            <label class="form-check-label small text-muted" for="autoRefreshToggle">Live</label>
+          </div>
+          <button class="btn btn-sm btn-outline-secondary" onclick="refreshCurrentView()" title="Refresh data">
+            <i class="bi bi-arrow-clockwise"></i>
+          </button>
+          <button class="btn btn-sm btn-primary" onclick="openNewLeadModal()">
+            <i class="bi bi-plus-lg me-1"></i>Add Lead
+          </button>
+          <a href="/docs" target="_blank" class="btn btn-sm btn-outline-dark" title="Interactive OpenAPI / Swagger Docs">
+            <i class="bi bi-braces me-1"></i>API Docs
+          </a>
+        </div>
+      </header>
+
+      <!-- Outage Alert Banner -->
+      <div class="alert alert-danger d-none mx-4 mt-3 mb-0 d-flex align-items-center justify-content-between" id="outageBanner" role="alert">
+        <div>
+          <i class="bi bi-wifi-off me-2"></i>
+          <strong>HubSpot CRM Simulated Outage Enabled.</strong>
+          Outbound sync jobs are failing and scheduling exponential backoff retries automatically.
+        </div>
+        <button class="btn btn-sm btn-danger" onclick="toggleOutage(false)">Restore HubSpot</button>
+      </div>
+
+      <!-- Content Views -->
+      <main class="content-body">
+        <!-- OVERVIEW VIEW -->
+        <section id="view-overview" class="view-section">
+          <div class="row g-3 mb-4">
+            <div class="col-6 col-xl-2">
+              <div class="kpi-card">
+                <div class="kpi-label">Total Leads</div>
+                <div class="kpi-value" id="kpiTotal">0</div>
+                <div class="kpi-foot"><i class="bi bi-layers me-1"></i><span id="kpiAssigned">0</span> assigned</div>
+              </div>
+            </div>
+            <div class="col-6 col-xl-2">
+              <div class="kpi-card">
+                <div class="kpi-label">New Leads</div>
+                <div class="kpi-value text-primary" id="kpiNew">0</div>
+                <div class="kpi-foot"><i class="bi bi-stars me-1"></i>Awaiting outreach</div>
+              </div>
+            </div>
+            <div class="col-6 col-xl-2">
+              <div class="kpi-card">
+                <div class="kpi-label">Synced to HubSpot</div>
+                <div class="kpi-value text-success" id="kpiSynced">0</div>
+                <div class="kpi-foot"><i class="bi bi-check2-circle me-1"></i><span id="kpiPendingSync">0</span> queued</div>
+              </div>
+            </div>
+            <div class="col-6 col-xl-2">
+              <div class="kpi-card">
+                <div class="kpi-label">Failed Syncs</div>
+                <div class="kpi-value text-danger" id="kpiFailed">0</div>
+                <div class="kpi-foot"><i class="bi bi-arrow-repeat me-1"></i>Auto-retrying</div>
+              </div>
+            </div>
+            <div class="col-6 col-xl-2">
+              <div class="kpi-card">
+                <div class="kpi-label">Pending Follow-Ups</div>
+                <div class="kpi-value text-warning" id="kpiFollowups">0</div>
+                <div class="kpi-foot"><i class="bi bi-exclamation-circle me-1"></i><span id="kpiOverdue">0</span> overdue</div>
+              </div>
+            </div>
+            <div class="col-6 col-xl-2">
+              <div class="kpi-card">
+                <div class="kpi-label">Duplicates Merged</div>
+                <div class="kpi-value text-info" id="kpiDuplicates">0</div>
+                <div class="kpi-foot"><i class="bi bi-shield-check me-1"></i><span id="kpiWebhooks">0</span> webhooks</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="row g-3 mb-4">
+            <div class="col-lg-4">
+              <div class="panel-card h-100">
+                <div class="panel-header">
+                  <h2 class="panel-title">Leads by Channel</h2>
+                  <span class="badge bg-light text-dark">Multi-Source</span>
+                </div>
+                <div class="panel-body" id="sourceBreakdown"></div>
+              </div>
+            </div>
+            <div class="col-lg-4">
+              <div class="panel-card h-100">
+                <div class="panel-header">
+                  <h2 class="panel-title">Pipeline Status</h2>
+                  <span class="badge bg-light text-dark">CRM Lifecycle</span>
+                </div>
+                <div class="panel-body" id="statusBreakdown"></div>
+              </div>
+            </div>
+            <div class="col-lg-4">
+              <div class="panel-card h-100 impact-card">
+                <div class="panel-header">
+                  <h2 class="panel-title">Illustrative Impact</h2>
+                  <span class="badge bg-primary-subtle text-primary">80% Automated</span>
+                </div>
+                <div class="panel-body">
+                  <div class="small text-muted mb-3">
+                    Based on the prompt assumption of 3 min manual entry per lead and 80% automation (22 workdays/mo):
+                  </div>
+                  <div class="d-flex justify-content-between align-items-baseline mb-2">
+                    <span class="small fw-medium">Current DB Leads Saved</span>
+                    <span class="fs-5 fw-bold text-primary"><span id="roiDaily">0</span> hrs/day</span>
+                  </div>
+                  <div class="d-flex justify-content-between align-items-baseline mb-3">
+                    <span class="small fw-medium">Projected Monthly</span>
+                    <span class="fs-5 fw-bold text-success"><span id="roiMonthly">0</span> hrs/mo</span>
+                  </div>
+                  <hr class="my-2" />
+                  <div class="small text-muted">
+                    At <strong>200 leads/day</strong>: 10 hrs &rarr; 2 hrs/day (<strong>176 employee-hrs/month</strong> potential savings).
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <div class="panel-header">
+              <h2 class="panel-title">Recent Automation Activity</h2>
+              <button class="btn btn-sm btn-link text-decoration-none p-0" onclick="switchView('activity')">View all &rarr;</button>
+            </div>
+            <div class="panel-body p-0">
+              <div class="activity-list" id="overviewActivity"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- LEADS VIEW -->
+        <section id="view-leads" class="view-section d-none">
+          <div class="panel-card">
+            <div class="panel-header flex-wrap gap-2">
+              <div class="d-flex flex-wrap gap-2 flex-grow-1 align-items-center">
+                <div class="input-group input-group-sm" style="max-width: 260px;">
+                  <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
+                  <input type="text" class="form-control" id="leadSearch" placeholder="Search name, email, company..." />
+                </div>
+                <select class="form-select form-select-sm" style="width: 140px;" id="filterSource">
+                  <option value="">All Sources</option>
+                  <option value="website">Website</option>
+                  <option value="google_sheets">Google Sheets</option>
+                  <option value="email">Email</option>
+                  <option value="api">REST API</option>
+                  <option value="hubspot_webhook">HubSpot</option>
+                </select>
+                <select class="form-select form-select-sm" style="width: 135px;" id="filterStatus">
+                  <option value="">All Statuses</option>
+                  <option value="new">New</option>
+                  <option value="contacted">Contacted</option>
+                  <option value="qualified">Qualified</option>
+                  <option value="converted">Converted</option>
+                  <option value="lost">Lost</option>
+                </select>
+                <select class="form-select form-select-sm" style="width: 145px;" id="filterSync">
+                  <option value="">All Sync States</option>
+                  <option value="synced">Synced</option>
+                  <option value="pending">Pending</option>
+                  <option value="retrying">Retrying</option>
+                  <option value="failed">Failed</option>
+                  <option value="dead_letter">Dead Letter</option>
+                </select>
+                <div class="form-check mb-0 ms-1">
+                  <input class="form-check-input" type="checkbox" id="filterDuplicates" />
+                  <label class="form-check-label small" for="filterDuplicates">Merged Dupes Only</label>
+                </div>
+              </div>
+              <button class="btn btn-sm btn-primary" onclick="openNewLeadModal()">
+                <i class="bi bi-plus-lg me-1"></i>New Lead
+              </button>
+            </div>
+            <div class="table-responsive">
+              <table class="table table-hover align-middle mb-0">
+                <thead>
+                  <tr>
+                    <th>Lead</th>
+                    <th>Company</th>
+                    <th>Source</th>
+                    <th>Status</th>
+                    <th>Assigned Rep</th>
+                    <th>HubSpot Sync</th>
+                    <th>Dupes</th>
+                    <th class="text-end">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="leadsTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- SYNC & RETRIES VIEW -->
+        <section id="view-sync" class="view-section d-none">
+          <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center mb-3">
+            <div class="d-flex flex-wrap gap-2">
+              <button class="btn btn-sm btn-outline-danger" id="btnToggleOutage" onclick="toggleOutageFromButton()">
+                <i class="bi bi-wifi-off me-1"></i>Simulate HubSpot Outage
+              </button>
+              <button class="btn btn-sm btn-outline-primary" onclick="processQueueNow()">
+                <i class="bi bi-play-fill me-1"></i>Process Due Jobs
+              </button>
+              <button class="btn btn-sm btn-primary" onclick="retryAllFailed()">
+                <i class="bi bi-arrow-repeat me-1"></i>Retry All Unresolved
+              </button>
+            </div>
+            <span class="small text-muted">DB-backed queue with exponential backoff (<code>base * 2^(attempt-1)</code>)</span>
+          </div>
+
+          <div class="row g-3 mb-3">
+            <div class="col-12">
+              <div class="panel-card">
+                <div class="panel-header">
+                  <h2 class="panel-title">Background Sync Job Queue</h2>
+                  <select class="form-select form-select-sm" style="width: 150px;" id="syncJobFilter" onchange="loadSyncView()">
+                    <option value="">All Jobs</option>
+                    <option value="unresolved">Unresolved Only</option>
+                    <option value="succeeded">Succeeded</option>
+                    <option value="failed">Failed (Retrying)</option>
+                    <option value="dead_letter">Dead Letter</option>
+                    <option value="pending">Pending</option>
+                  </select>
+                </div>
+                <div class="table-responsive">
+                  <table class="table table-hover align-middle mb-0">
+                    <thead>
+                      <tr>
+                        <th>ID</th>
+                        <th>Lead</th>
+                        <th>Status</th>
+                        <th>Attempts</th>
+                        <th>Next Retry</th>
+                        <th>Summary / Error</th>
+                        <th class="text-end">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody id="syncJobsTableBody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="row g-3">
+            <div class="col-lg-7">
+              <div class="panel-card h-100">
+                <div class="panel-header">
+                  <h2 class="panel-title">HubSpot CRM Contacts (<span id="hsStoreMode">Simulator</span>)</h2>
+                  <span class="badge bg-light text-dark" id="hsContactsCount">0 records</span>
+                </div>
+                <div class="table-responsive">
+                  <table class="table table-sm table-hover align-middle mb-0">
+                    <thead>
+                      <tr>
+                        <th>HubSpot ID</th>
+                        <th>Contact</th>
+                        <th>Phone</th>
+                        <th>Company</th>
+                        <th>Last Editor</th>
+                      </tr>
+                    </thead>
+                    <tbody id="hsContactsTableBody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+            <div class="col-lg-5">
+              <div class="panel-card h-100">
+                <div class="panel-header">
+                  <h2 class="panel-title">Inbound Webhook Events</h2>
+                  <span class="badge bg-light text-dark">Bidirectional</span>
+                </div>
+                <div class="table-responsive">
+                  <table class="table table-sm table-hover align-middle mb-0">
+                    <thead>
+                      <tr>
+                        <th>Event ID</th>
+                        <th>Status</th>
+                        <th>Details</th>
+                      </tr>
+                    </thead>
+                    <tbody id="webhookEventsTableBody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- FOLLOW-UPS VIEW -->
+        <section id="view-followups" class="view-section d-none">
+          <div class="panel-card">
+            <div class="panel-header flex-wrap gap-2">
+              <h2 class="panel-title">Automated Follow-Up Tasks (24h SLA Policy)</h2>
+              <div class="btn-group btn-group-sm" role="group">
+                <button class="btn btn-outline-secondary active" data-fu-filter="pending" onclick="setFollowUpFilter(this, 'pending')">Pending</button>
+                <button class="btn btn-outline-danger" data-fu-filter="overdue" onclick="setFollowUpFilter(this, 'overdue')">Overdue</button>
+                <button class="btn btn-outline-success" data-fu-filter="completed" onclick="setFollowUpFilter(this, 'completed')">Completed</button>
+                <button class="btn btn-outline-dark" data-fu-filter="" onclick="setFollowUpFilter(this, '')">All</button>
+              </div>
+            </div>
+            <div class="table-responsive">
+              <table class="table table-hover align-middle mb-0">
+                <thead>
+                  <tr>
+                    <th>Task</th>
+                    <th>Lead</th>
+                    <th>Assigned Rep</th>
+                    <th>Priority</th>
+                    <th>Due Date</th>
+                    <th>Status</th>
+                    <th class="text-end">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="followupsTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- SALES REPS VIEW -->
+        <section id="view-reps" class="view-section d-none">
+          <div class="d-flex justify-content-between align-items-center mb-3">
+            <div class="small text-muted">Leads are distributed strictly in round-robin rotation across <strong>active</strong> representatives.</div>
+            <button class="btn btn-sm btn-primary" onclick="openNewRepModal()">
+              <i class="bi bi-person-plus-fill me-1"></i>Add Sales Rep
+            </button>
+          </div>
+          <div class="row g-3" id="repsGrid"></div>
+        </section>
+
+        <!-- INTEGRATIONS VIEW -->
+        <section id="view-integrations" class="view-section d-none">
+          <div class="row g-3">
+            <div class="col-lg-6">
+              <div class="panel-card h-100">
+                <div class="panel-header">
+                  <h2 class="panel-title"><i class="bi bi-globe2 me-2 text-primary"></i>Website Demo Request Form</h2>
+                  <span class="badge bg-primary-subtle text-primary">Live Ingestion</span>
+                </div>
+                <div class="panel-body">
+                  <p class="small text-muted">Submit a lead as if coming from the TechGrow website. Try using an existing email like <code>rahul.sharma@abctech.in</code> to watch duplicate detection merge automatically!</p>
+                  <form id="websiteLeadForm" class="row g-2">
+                    <div class="col-md-6">
+                      <label class="form-label small fw-medium">Full Name *</label>
+                      <input type="text" class="form-control form-control-sm" name="name" placeholder="Rahul Sharma" required />
+                    </div>
+                    <div class="col-md-6">
+                      <label class="form-label small fw-medium">Work Email *</label>
+                      <input type="email" class="form-control form-control-sm" name="email" placeholder="rahul@example.com" required />
+                    </div>
+                    <div class="col-md-6">
+                      <label class="form-label small fw-medium">Phone</label>
+                      <input type="text" class="form-control form-control-sm" name="phone" placeholder="+91-9876543210" />
+                    </div>
+                    <div class="col-md-6">
+                      <label class="form-label small fw-medium">Company</label>
+                      <input type="text" class="form-control form-control-sm" name="company" placeholder="ABC Technologies" />
+                    </div>
+                    <div class="col-12">
+                      <label class="form-label small fw-medium">Job Title</label>
+                      <input type="text" class="form-control form-control-sm" name="job_title" placeholder="VP Engineering" />
+                    </div>
+                    <div class="col-12">
+                      <label class="form-label small fw-medium">Inquiry Message</label>
+                      <textarea class="form-control form-control-sm" name="message" rows="2" placeholder="Requesting a product demo for our sales team..."></textarea>
+                    </div>
+                    <div class="col-12 mt-3 d-flex justify-content-end">
+                      <button type="submit" class="btn btn-sm btn-primary">
+                        <i class="bi bi-send-fill me-1"></i>Submit Demo Request
+                      </button>
+                    </div>
+                  </form>
+                  <div id="websiteFormResult" class="mt-3"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="col-lg-6">
+              <div class="panel-card h-100">
+                <div class="panel-header">
+                  <h2 class="panel-title"><i class="bi bi-file-earmark-spreadsheet-fill me-2 text-success"></i>Google Sheets Integration</h2>
+                  <a class="btn btn-sm btn-outline-secondary" href="/api/integrations/google-sheets/sample-csv">
+                    <i class="bi bi-download me-1"></i>Sample CSV
+                  </a>
+                </div>
+                <div class="panel-body">
+                  <div class="mb-3 p-3 rounded bg-light border">
+                    <div class="fw-medium small mb-1">1. One-Click Sample Campaign Import</div>
+                    <p class="small text-muted mb-2">Imports 4 marketing leads (including Rahul Sharma, demonstrating automatic deduplication).</p>
+                    <button class="btn btn-sm btn-success" onclick="importSampleSheet()">
+                      <i class="bi bi-cloud-arrow-down-fill me-1"></i>Import Sample Google Sheet
+                    </button>
+                  </div>
+
+                  <div class="mb-3">
+                    <label class="form-label small fw-medium">2. Upload Exported CSV File</label>
+                    <div class="input-group input-group-sm">
+                      <input type="file" class="form-control" id="csvFileInput" accept=".csv,text/csv" />
+                      <button class="btn btn-outline-primary" type="button" onclick="uploadCsvFile()">Upload &amp; Sync</button>
+                    </div>
+                  </div>
+
+                  <div class="mb-2">
+                    <label class="form-label small fw-medium">3. Sync Published Google Sheet CSV URL</label>
+                    <div class="input-group input-group-sm">
+                      <input type="url" class="form-control" id="sheetUrlInput" placeholder="https://docs.google.com/spreadsheets/d/.../export?format=csv" />
+                      <button class="btn btn-outline-primary" type="button" onclick="syncSheetUrl()">Fetch</button>
+                    </div>
+                  </div>
+
+                  <div id="sheetsImportResult" class="mt-3"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="col-12">
+              <div class="panel-card">
+                <div class="panel-header">
+                  <h2 class="panel-title"><i class="bi bi-terminal-fill me-2 text-dark"></i>API &amp; Webhook Reference</h2>
+                </div>
+                <div class="panel-body">
+                  <div class="row g-3">
+                    <div class="col-md-6">
+                      <div class="small fw-semibold mb-1">POST /api/leads — Ingest Lead</div>
+                      <pre class="code-box mb-0">curl -X POST http://127.0.0.1:8000/api/leads \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Rahul Sharma",
+    "email": "rahul@example.com",
+    "company": "ABC Technologies",
+    "source": "website",
+    "status": "new"
+  }'</pre>
+                    </div>
+                    <div class="col-md-6">
+                      <div class="small fw-semibold mb-1">POST /api/webhooks/hubspot — Verified Bidirectional Sync</div>
+                      <pre class="code-box mb-0">Header: X-HubSpot-Signature-256: &lt;HMAC-SHA256 hex&gt;
+{
+  "event_id": "evt_hs_9001",
+  "event_type": "contact.propertyChange",
+  "hubspot_contact_id": "hs_10001",
+  "origin": "hubspot",
+  "properties": { "phone": "+91-9999900000" }
+}</pre>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ACTIVITY LOG VIEW -->
+        <section id="view-activity" class="view-section d-none">
+          <div class="panel-card">
+            <div class="panel-header flex-wrap gap-2">
+              <h2 class="panel-title">System Audit &amp; Activity Trail</h2>
+              <select class="form-select form-select-sm" style="width: 150px;" id="activityLevelFilter" onchange="loadActivityView()">
+                <option value="">All Levels</option>
+                <option value="success">Success</option>
+                <option value="info">Info</option>
+                <option value="warning">Warning</option>
+                <option value="error">Error</option>
+              </select>
+            </div>
+            <div class="panel-body p-0">
+              <div class="activity-list" id="fullActivityList"></div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- MODAL: Add Lead -->
+  <div class="modal fade" id="newLeadModal" tabindex="-1">
+    <div class="modal-dialog">
+      <form class="modal-content" id="newLeadForm">
+        <div class="modal-header">
+          <h5 class="modal-title">Add New Lead</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body row g-2">
+          <div class="col-md-6">
+            <label class="form-label small fw-medium">Full Name *</label>
+            <input type="text" class="form-control form-control-sm" name="name" required />
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-medium">Email *</label>
+            <input type="email" class="form-control form-control-sm" name="email" required />
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-medium">Phone</label>
+            <input type="text" class="form-control form-control-sm" name="phone" />
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-medium">Company</label>
+            <input type="text" class="form-control form-control-sm" name="company" />
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-medium">Source</label>
+            <select class="form-select form-select-sm" name="source">
+              <option value="website">Website</option>
+              <option value="google_sheets">Google Sheets</option>
+              <option value="email">Email</option>
+              <option value="api">REST API</option>
+            </select>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-medium">Status</label>
+            <select class="form-select form-select-sm" name="status">
+              <option value="new">New</option>
+              <option value="contacted">Contacted</option>
+              <option value="qualified">Qualified</option>
+            </select>
+          </div>
+          <div class="col-12">
+            <label class="form-label small fw-medium">Job Title</label>
+            <input type="text" class="form-control form-control-sm" name="job_title" />
+          </div>
+          <div class="col-12">
+            <label class="form-label small fw-medium">Notes / Inquiry</label>
+            <textarea class="form-control form-control-sm" name="message" rows="2"></textarea>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-sm btn-primary">Ingest &amp; Automate</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Lead Detail & Bidirectional Sync Tester -->
+  <div class="modal fade" id="leadDetailModal" tabindex="-1">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <div>
+            <h5 class="modal-title mb-0" id="detailLeadName">Lead Details</h5>
+            <div class="small text-muted" id="detailLeadMeta"></div>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body" id="leadDetailBody"></div>
+        <div class="modal-footer justify-content-between">
+          <button type="button" class="btn btn-sm btn-outline-danger" id="btnDeleteLead">
+            <i class="bi bi-trash me-1"></i>Delete Lead
+          </button>
+          <div class="d-flex gap-2">
+            <button type="button" class="btn btn-sm btn-outline-primary" id="btnSyncLeadNow">
+              <i class="bi bi-cloud-upload me-1"></i>Sync to HubSpot Now
+            </button>
+            <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Close</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Add Sales Rep -->
+  <div class="modal fade" id="newRepModal" tabindex="-1">
+    <div class="modal-dialog">
+      <form class="modal-content" id="newRepForm">
+        <div class="modal-header">
+          <h5 class="modal-title">Add Sales Representative</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body row g-2">
+          <div class="col-12">
+            <label class="form-label small fw-medium">Name *</label>
+            <input type="text" class="form-control form-control-sm" name="name" required />
+          </div>
+          <div class="col-12">
+            <label class="form-label small fw-medium">Email *</label>
+            <input type="email" class="form-control form-control-sm" name="email" required />
+          </div>
+          <div class="col-12">
+            <label class="form-label small fw-medium">Role</label>
+            <input type="text" class="form-control form-control-sm" name="role" value="Account Executive" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-sm btn-primary">Add to Rotation</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div class="toast-container position-fixed bottom-0 end-0 p-3" id="toastContainer"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="/static/js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+[project]
+name = "smart-crm-automation-platform"
+version = "1.0.0"
+description = "Smart CRM Integration & Automation Platform with FastAPI, SQLAlchemy (SQLite/PostgreSQL), HubSpot CRM v3 API, Deduplication, Round-Robin Assignment, Follow-Ups, and DB-backed Retry Queue (no Docker/Redis/Celery)."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-ra --strict-markers"
