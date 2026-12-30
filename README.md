@@ -1,6 +1,25 @@
 # Smart CRM Integration & Automation Platform
 
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Render-46E3B7?style=for-the-badge&logo=render&logoColor=000)](https://smart-crm-integration-automation-platform.onrender.com/)
+[![API Docs](https://img.shields.io/badge/API%20Docs-Swagger%20UI-85EA2D?style=for-the-badge&logo=swagger&logoColor=000)](https://smart-crm-integration-automation-platform.onrender.com/docs)
+[![Python](https://img.shields.io/badge/Python-3.13-3776AB?style=for-the-badge&logo=python&logoColor=fff)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=fff)](https://fastapi.tiangolo.com/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Neon-4169E1?style=for-the-badge&logo=postgresql&logoColor=fff)](https://neon.tech/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](LICENSE)
+
 > **Backend Engineering · API Integration · Workflow Automation · Forward Deployed Engineering (FDE) Project**
+
+### 🌐 Live Deployment
+
+| Service | URL |
+| :--- | :--- |
+| **Monitoring Dashboard** | https://smart-crm-integration-automation-platform.onrender.com/ |
+| **Interactive API Docs (Swagger UI)** | https://smart-crm-integration-automation-platform.onrender.com/docs |
+| **Health Check** | https://smart-crm-integration-automation-platform.onrender.com/health |
+
+*Hosted on **Render** (free tier) with **Neon PostgreSQL**. Because Render's free instance sleeps after inactivity, the first load may take ~30–50 seconds to wake up.*
+
+---
 
 An end-to-end, centralized lead management and CRM synchronization platform that automatically collects, validates, deduplicates, assigns, synchronizes, and tracks customer leads across multiple channels and **HubSpot CRM** — complete with a pure-Python **database-backed background retry queue** and a real-time **monitoring dashboard**.
 
