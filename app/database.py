@@ -25,23 +25,37 @@ def ensure_utc(dt: datetime | None) -> datetime | None:
     return dt.astimezone(timezone.utc)
 
 
+def normalize_database_url(database_url: str) -> str:
+    """Ensure SQLAlchemy uses psycopg v3 for standard postgres:// / postgresql:// URLs."""
+    url = database_url.strip()
+    if url.startswith("postgres://"):
+        return "postgresql+psycopg://" + url[len("postgres://") :]
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg://" + url[len("postgresql://") :]
+    return url
+
+
 def _create_engine(database_url: str) -> Engine:
     settings = get_settings()
     settings.ensure_data_dir()
 
+    normalized_url = normalize_database_url(database_url)
     connect_args: dict = {}
     engine_kwargs: dict = {"future": True, "pool_pre_ping": True}
 
-    if database_url.startswith("sqlite"):
+    if normalized_url.startswith("sqlite"):
         connect_args = {"check_same_thread": False, "timeout": 30}
-        if ":memory:" in database_url:
+        if ":memory:" in normalized_url:
             from sqlalchemy.pool import StaticPool
 
             engine_kwargs["poolclass"] = StaticPool
+    else:
+        # Recycle pooled connections cleanly for serverless Postgres (e.g., Neon)
+        engine_kwargs["pool_recycle"] = 300
 
-    eng = create_engine(database_url, connect_args=connect_args, **engine_kwargs)
+    eng = create_engine(normalized_url, connect_args=connect_args, **engine_kwargs)
 
-    if database_url.startswith("sqlite"):
+    if normalized_url.startswith("sqlite"):
         @event.listens_for(eng, "connect")
         def _set_sqlite_pragma(dbapi_connection, _connection_record):
             cursor = dbapi_connection.cursor()
